@@ -264,9 +264,12 @@ export function AppConnectionPanel({onGoToOrders}: AppConnectionPanelProps) {
             </div>
             {isDevPreviewUrl && (
               <p className="mt-2 rounded-lg border border-[#E8C28B] bg-[#FFFBF5] px-3 py-2 text-xs text-[#8A4609]">
-                Para conectar com o app publicado para clientes, utilize a URL compartilhada deste
-                painel:{' '}
-                <span className="font-mono font-semibold break-all">{suggestedSharedUrl}</span>
+                A URL de desenvolvimento (<span className="font-mono">ais-dev-</span>) bloqueia chamadas
+                externas por autenticação/CORS. Clique em <strong>Share / Deploy</strong> no AI Studio
+                (para publicar a URL{' '}
+                <span className="font-mono font-semibold break-all">{suggestedSharedUrl}</span>) ou
+                publique na Vercel e use a URL pública em{' '}
+                <span className="font-mono font-semibold">VITE_ORDERS_WEBHOOK_URL</span>.
               </p>
             )}
           </div>
