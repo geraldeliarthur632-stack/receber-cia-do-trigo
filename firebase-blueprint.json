@@ -1,0 +1,250 @@
+{
+  "entities": {
+    "Order": {
+      "title": "Order",
+      "description": "Pedido recebido pela Panificadora e Confeitaria Cia do Trigo",
+      "type": "object",
+      "properties": {
+        "orderNumber": {
+          "type": "integer",
+          "description": "Número curto de identificação do pedido na fila"
+        },
+        "customerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Identificador local do dispositivo ou operador que enviou o pedido"
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Nome do cliente"
+        },
+        "customerPhone": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Telefone ou WhatsApp do cliente"
+        },
+        "channel": {
+          "type": "string",
+          "enum": ["app", "online", "balcao", "whatsapp", "telefone"],
+          "description": "Canal de origem do pedido"
+        },
+        "deliveryMode": {
+          "type": "string",
+          "enum": ["delivery", "retirada"],
+          "description": "Modalidade de entrega ou retirada no balcão"
+        },
+        "address": {
+          "type": "object",
+          "description": "Endereço de entrega quando deliveryMode == 'delivery'"
+        },
+        "items": {
+          "type": "array",
+          "description": "Itens do pedido (máximo 40 itens por pedido)"
+        },
+        "paymentCategory": {
+          "type": "string",
+          "enum": ["Pix", "Cartão", "Dinheiro"],
+          "description": "Categoria da forma de pagamento"
+        },
+        "paymentMethod": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Descrição da forma de pagamento"
+        },
+        "changeFor": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Troco solicitado quando pagamento em dinheiro"
+        },
+        "subtotal": {
+          "type": "number",
+          "description": "Subtotal dos itens em BRL"
+        },
+        "deliveryFee": {
+          "type": "number",
+          "description": "Taxa de entrega em BRL ou nulo"
+        },
+        "total": {
+          "type": "number",
+          "description": "Valor total do pedido em BRL"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Observações gerais do pedido"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["novo", "em_preparo", "pronto", "saiu_entrega", "concluido", "cancelado"],
+          "description": "Estado atual do pedido no fluxo de atendimento"
+        },
+        "cancelReason": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Motivo do cancelamento, quando aplicável"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp do servidor na criação"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp do servidor na última atualização"
+        }
+      },
+      "required": [
+        "orderNumber",
+        "customerUid",
+        "customerName",
+        "customerPhone",
+        "channel",
+        "deliveryMode",
+        "items",
+        "paymentCategory",
+        "paymentMethod",
+        "subtotal",
+        "total",
+        "notes",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StoreSettings": {
+      "title": "StoreSettings",
+      "description": "Configurações operacionais de recebimento de pedidos da loja",
+      "type": "object",
+      "properties": {
+        "acceptingOrders": {
+          "type": "boolean",
+          "description": "Define se o recebimento de pedidos online está ativo"
+        },
+        "manualStatusOverride": {
+          "type": "string",
+          "enum": ["auto", "open", "closed"],
+          "description": "Sobrescrita manual do horário de atendimento"
+        },
+        "deliveryFee": {
+          "type": "number",
+          "description": "Taxa padrão de entrega em BRL (ou null se a confirmar)"
+        },
+        "minOrderValue": {
+          "type": "number",
+          "description": "Valor mínimo para delivery em BRL"
+        },
+        "estimatedTimeText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Tempo estimado de preparo/entrega"
+        },
+        "dailyNotice": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Aviso operacional do dia para os clientes"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp da última atualização"
+        }
+      },
+      "required": [
+        "acceptingOrders",
+        "manualStatusOverride",
+        "minOrderValue",
+        "estimatedTimeText",
+        "dailyNotice",
+        "updatedAt"
+      ]
+    },
+    "MenuOverride": {
+      "title": "MenuOverride",
+      "description": "Criação, edição ou exclusão de produtos do cardápio",
+      "type": "object",
+      "properties": {
+        "itemId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "ID do produto"
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["override", "custom", "deleted"],
+          "description": "Tipo de alteração no cardápio"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Nome do produto"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Descrição do produto"
+        },
+        "section": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Seção do cardápio"
+        },
+        "filterCategory": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Categoria de filtro"
+        },
+        "price": {
+          "type": "number",
+          "description": "Preço unitário em BRL (ou null)"
+        },
+        "originalPrice": {
+          "type": "number",
+          "description": "Preço original antes da promoção (opcional)"
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Caminho ou URL da imagem"
+        },
+        "imageKey": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Chave de ilustração fallback"
+        },
+        "available": {
+          "type": "boolean",
+          "description": "Se o item está disponível para pedidos"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp da última atualização"
+        }
+      },
+      "required": ["itemId", "mode", "available", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Pedidos recebidos dos clientes e registrados no balcão"
+    },
+    "/storeSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/StoreSettings" },
+      "description": "Configurações operacionais de recebimento de pedidos (documento 'main')"
+    },
+    "/menuOverrides/{itemId}": {
+      "schema": { "$ref": "#/entities/MenuOverride" },
+      "description": "Produtos adicionados, editados ou excluídos do cardápio"
+    }
+  }
+}

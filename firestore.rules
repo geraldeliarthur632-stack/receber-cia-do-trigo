@@ -1,0 +1,218 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Validation helpers
+    function isValidAddress(addr) {
+      return addr is map &&
+        addr.keys().hasAll(['street', 'number', 'neighborhood']) &&
+        addr.keys().hasOnly(['street', 'number', 'neighborhood', 'complement']) &&
+        addr.street is string && addr.street.size() >= 1 && addr.street.size() <= 120 &&
+        addr.number is string && addr.number.size() >= 1 && addr.number.size() <= 30 &&
+        addr.neighborhood is string && addr.neighborhood.size() >= 1 && addr.neighborhood.size() <= 120 &&
+        (!('complement' in addr) || (addr.complement is string && addr.complement.size() <= 120));
+    }
+
+    function isValidOrderItem(item) {
+      return item is map &&
+        item.keys().hasAll(['itemId', 'name', 'quantity', 'unitPrice', 'lineTotal']) &&
+        item.keys().hasOnly(['itemId', 'name', 'variantLabel', 'selectedOptions', 'notes', 'quantity', 'unitPrice', 'lineTotal']) &&
+        isValidId(item.itemId) &&
+        item.name is string && item.name.size() >= 1 && item.name.size() <= 160 &&
+        (!('variantLabel' in item) || (item.variantLabel is string && item.variantLabel.size() <= 120)) &&
+        (!('selectedOptions' in item) || (
+          item.selectedOptions is list &&
+          item.selectedOptions.size() <= 20 &&
+          (item.selectedOptions.size() == 0 || item.selectedOptions[0] is string)
+        )) &&
+        (!('notes' in item) || (item.notes is string && item.notes.size() <= 240)) &&
+        item.quantity is int && item.quantity >= 1 && item.quantity <= 200 &&
+        item.unitPrice is number && item.unitPrice >= 0 && item.unitPrice <= 50000 &&
+        item.lineTotal is number && item.lineTotal >= 0 && item.lineTotal <= 100000;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+          'orderNumber',
+          'customerUid',
+          'customerName',
+          'customerPhone',
+          'channel',
+          'deliveryMode',
+          'items',
+          'paymentCategory',
+          'paymentMethod',
+          'subtotal',
+          'total',
+          'notes',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'orderNumber',
+          'customerUid',
+          'customerName',
+          'customerPhone',
+          'channel',
+          'deliveryMode',
+          'address',
+          'items',
+          'paymentCategory',
+          'paymentMethod',
+          'changeFor',
+          'subtotal',
+          'deliveryFee',
+          'total',
+          'notes',
+          'status',
+          'cancelReason',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.orderNumber is int && data.orderNumber >= 1 && data.orderNumber <= 99999999 &&
+        isValidId(data.customerUid) &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120 &&
+        data.customerPhone is string && data.customerPhone.size() <= 32 &&
+        data.channel in ['app', 'online', 'balcao', 'whatsapp', 'telefone'] &&
+        data.deliveryMode in ['delivery', 'retirada'] &&
+        (!('address' in data) || data.address == null || isValidAddress(data.address)) &&
+        data.items is list && data.items.size() >= 1 && data.items.size() <= 40 &&
+        isValidOrderItem(data.items[0]) &&
+        data.paymentCategory in ['Pix', 'Cartão', 'Dinheiro'] &&
+        data.paymentMethod is string && data.paymentMethod.size() >= 1 && data.paymentMethod.size() <= 60 &&
+        (!('changeFor' in data) || (data.changeFor is string && data.changeFor.size() <= 60)) &&
+        data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 100000 &&
+        (!('deliveryFee' in data) || data.deliveryFee == null || (data.deliveryFee is number && data.deliveryFee >= 0 && data.deliveryFee <= 500)) &&
+        data.total is number && data.total >= 0 && data.total <= 100000 &&
+        data.notes is string && data.notes.size() <= 500 &&
+        data.status in ['novo', 'em_preparo', 'pronto', 'saiu_entrega', 'concluido', 'cancelado'] &&
+        (!('cancelReason' in data) || (data.cancelReason is string && data.cancelReason.size() <= 240)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStoreSettings(data) {
+      return data.keys().hasAll([
+          'acceptingOrders',
+          'manualStatusOverride',
+          'minOrderValue',
+          'estimatedTimeText',
+          'dailyNotice',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'acceptingOrders',
+          'manualStatusOverride',
+          'deliveryFee',
+          'minOrderValue',
+          'estimatedTimeText',
+          'dailyNotice',
+          'updatedAt'
+        ]) &&
+        data.acceptingOrders is bool &&
+        data.manualStatusOverride in ['auto', 'open', 'closed'] &&
+        (!('deliveryFee' in data) || data.deliveryFee == null || (data.deliveryFee is number && data.deliveryFee >= 0 && data.deliveryFee <= 500)) &&
+        data.minOrderValue is number && data.minOrderValue >= 0 && data.minOrderValue <= 1000 &&
+        data.estimatedTimeText is string && data.estimatedTimeText.size() >= 1 && data.estimatedTimeText.size() <= 60 &&
+        data.dailyNotice is string && data.dailyNotice.size() <= 240 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMenuOverride(data, itemId) {
+      return data.keys().hasAll(['itemId', 'mode', 'available', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'itemId',
+          'mode',
+          'name',
+          'description',
+          'section',
+          'filterCategory',
+          'price',
+          'originalPrice',
+          'photoUrl',
+          'imageKey',
+          'available',
+          'updatedAt'
+        ]) &&
+        isValidId(data.itemId) &&
+        data.itemId == itemId &&
+        data.mode in ['override', 'custom', 'deleted'] &&
+        (!('name' in data) || (data.name is string && data.name.size() >= 1 && data.name.size() <= 160)) &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 500)) &&
+        (!('section' in data) || (data.section is string && data.section.size() >= 1 && data.section.size() <= 60)) &&
+        (!('filterCategory' in data) || (data.filterCategory is string && data.filterCategory.size() >= 1 && data.filterCategory.size() <= 60)) &&
+        (!('price' in data) || data.price == null || (data.price is number && data.price >= 0 && data.price <= 50000)) &&
+        (!('originalPrice' in data) || data.originalPrice == null || (data.originalPrice is number && data.originalPrice >= 0 && data.originalPrice <= 50000)) &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+        (!('imageKey' in data) || (data.imageKey is string && data.imageKey.size() <= 40)) &&
+        data.available is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    // Connection test document
+    match /test/connection {
+      allow get: if request.time != null;
+    }
+
+    // Orders collection (login-free per operator workflow, strictly schema-validated)
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId);
+      allow list: if request.time != null;
+
+      allow create: if isValidId(orderId) &&
+        isValidOrder(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(orderId) &&
+        isValidOrder(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().customerUid == existing().customerUid &&
+        incoming().orderNumber == existing().orderNumber &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancelReason', 'deliveryFee', 'total', 'notes', 'updatedAt']);
+
+      allow delete: if isValidId(orderId);
+    }
+
+    // Store operational settings
+    match /storeSettings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'main';
+      allow list: if false;
+      allow create, update: if isValidId(settingId) &&
+        settingId == 'main' &&
+        isValidStoreSettings(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Menu product overrides, custom products, and deletions
+    match /menuOverrides/{itemId} {
+      allow get: if isValidId(itemId);
+      allow list: if request.time != null;
+      allow create, update: if isValidId(itemId) &&
+        isValidMenuOverride(incoming(), itemId) &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(itemId);
+    }
+  }
+}
