@@ -9,6 +9,10 @@
   },
   "rewrites": [
     {
+      "source": "/api/webhook/orders",
+      "destination": "/api/orders/webhook"
+    },
+    {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }
