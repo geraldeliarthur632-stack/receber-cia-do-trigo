@@ -381,31 +381,67 @@ async function writeOrderToFirestore(order: NormalizedOrderResult): Promise<void
   }
 }
 
+function computeIsStoreOpenBySchedule(): boolean {
+  try {
+    const formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/Sao_Paulo',
+      weekday: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    });
+    const parts = formatter.formatToParts(new Date());
+    const weekday = parts.find((p) => p.type === 'weekday')?.value ?? 'Mon';
+    const hourRaw = Number(parts.find((p) => p.type === 'hour')?.value ?? '12');
+    const minute = Number(parts.find((p) => p.type === 'minute')?.value ?? '0');
+    if (weekday === 'Sun') return false;
+    const hour = hourRaw === 24 ? 0 : hourRaw;
+    const mins = hour * 60 + minute;
+    return (mins >= 420 && mins < 690) || (mins >= 760 && mins < 1080);
+  } catch {
+    return true;
+  }
+}
+
 async function fetchStoreSettingsFromFirestore(): Promise<Record<string, unknown>> {
   const url = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents/storeSettings/main?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
   const defaults = {
     acceptingOrders: true,
     manualStatusOverride: 'auto',
-    deliveryFee: null,
-    minOrderValue: 15,
-    estimatedTimeText: '60–90 minutos',
+    deliveryFee: null as number | null,
+    minOrderValue: 20,
+    estimatedTimeText: '90–120 minutos',
     dailyNotice: '',
   };
 
+  let settings: Record<string, unknown> = {...defaults};
   try {
     const res = await fetch(url);
-    if (!res.ok) return defaults;
-    const data = (await res.json()) as {
-      fields?: Record<string, Record<string, unknown>>;
-    };
-    const parsed = parseFirestoreDocFields(data.fields);
-    return {
-      ...defaults,
-      ...parsed,
-    };
+    if (res.ok) {
+      const data = (await res.json()) as {
+        fields?: Record<string, Record<string, unknown>>;
+      };
+      settings = {
+        ...defaults,
+        ...parseFirestoreDocFields(data.fields),
+      };
+    }
   } catch {
-    return defaults;
+    // Fallback to defaults
   }
+
+  const override = settings.manualStatusOverride;
+  const isOpen =
+    override === 'open'
+      ? true
+      : override === 'closed'
+        ? false
+        : computeIsStoreOpenBySchedule();
+
+  return {
+    ...settings,
+    isOpen,
+  };
 }
 
 async function fetchMenuOverridesFromFirestore(): Promise<Record<string, unknown>> {
@@ -533,8 +569,10 @@ export function attachApiRoutes(app: Express): void {
 
   app.get('/api/store-status', async (_req, res) => {
     const settings = await fetchStoreSettingsFromFirestore();
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     res.json({
       ok: true,
+      ...settings,
       settings,
     });
   });

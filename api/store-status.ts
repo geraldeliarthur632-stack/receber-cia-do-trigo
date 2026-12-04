@@ -58,6 +58,28 @@ function parseFirestoreDocFields(
   return out;
 }
 
+function computeIsStoreOpenBySchedule(): boolean {
+  try {
+    const formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/Sao_Paulo',
+      weekday: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    });
+    const parts = formatter.formatToParts(new Date());
+    const weekday = parts.find((p) => p.type === 'weekday')?.value ?? 'Mon';
+    const hourRaw = Number(parts.find((p) => p.type === 'hour')?.value ?? '12');
+    const minute = Number(parts.find((p) => p.type === 'minute')?.value ?? '0');
+    if (weekday === 'Sun') return false;
+    const hour = hourRaw === 24 ? 0 : hourRaw;
+    const mins = hour * 60 + minute;
+    return (mins >= 420 && mins < 690) || (mins >= 760 && mins < 1080);
+  } catch {
+    return true;
+  }
+}
+
 function setCorsHeaders(res: ServerResponse): void {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -76,13 +98,13 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   const defaults = {
     acceptingOrders: true,
     manualStatusOverride: 'auto',
-    deliveryFee: null,
-    minOrderValue: 15,
-    estimatedTimeText: '60–90 minutos',
+    deliveryFee: null as number | null,
+    minOrderValue: 20,
+    estimatedTimeText: '90–120 minutos',
     dailyNotice: '',
   };
 
-  let settings: Record<string, unknown> = defaults;
+  let settings: Record<string, unknown> = {...defaults};
   try {
     const firebaseConfig = loadFirebaseConfig();
     const url = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents/storeSettings/main?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
@@ -100,7 +122,27 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     // Fallback to defaults if Firestore is unreachable
   }
 
+  const override = settings.manualStatusOverride;
+  const isOpen =
+    override === 'open'
+      ? true
+      : override === 'closed'
+        ? false
+        : computeIsStoreOpenBySchedule();
+
+  const enrichedSettings = {
+    ...settings,
+    isOpen,
+  };
+
   res.statusCode = 200;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.end(JSON.stringify({ok: true, settings}));
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.end(
+    JSON.stringify({
+      ok: true,
+      ...enrichedSettings,
+      settings: enrichedSettings,
+    })
+  );
 }

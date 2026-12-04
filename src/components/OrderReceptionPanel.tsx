@@ -1,11 +1,9 @@
 import {
   Bell,
   BellOff,
-  Check,
   CheckCircle2,
   ChefHat,
   Clock,
-  Copy,
   MapPin,
   MessageCircle,
   PackageCheck,
@@ -51,7 +49,6 @@ export function OrderReceptionPanel({
   const [cancelDraftOrderId, setCancelDraftOrderId] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [feeInput, setFeeInput] = useState('');
-  const [copiedLink, setCopiedLink] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const knownOrderIdsRef = useRef<Set<string> | null>(null);
@@ -217,17 +214,6 @@ export function OrderReceptionPanel({
     }
   };
 
-  const handleCopyCustomerLink = async () => {
-    const url = `${window.location.origin}/?cliente=1`;
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopiedLink(true);
-      window.setTimeout(() => setCopiedLink(false), 2000);
-    } catch {
-      // Ignore clipboard failure in restricted iframes
-    }
-  };
-
   const filterTabs: Array<{id: QueueFilter; label: string; count: number}> = [
     {id: 'ativos', label: 'Em andamento', count: counts.ativos},
     {id: 'novo', label: 'Novos', count: counts.novos},
@@ -316,24 +302,6 @@ export function OrderReceptionPanel({
               <>
                 <BellOff className="h-4 w-4 text-[#7A6B60]" aria-hidden="true" />
                 <span>Silenciado</span>
-              </>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleCopyCustomerLink}
-            className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg border border-[#E5DDD0] bg-white px-3 text-xs font-semibold whitespace-nowrap text-[#2C1E16] hover:bg-[#F2ECE1]"
-          >
-            {copiedLink ? (
-              <>
-                <Check className="h-4 w-4 text-[#1E6B3A]" aria-hidden="true" />
-                <span>Link copiado</span>
-              </>
-            ) : (
-              <>
-                <Copy className="h-4 w-4 text-[#5E4B3E]" aria-hidden="true" />
-                <span>Link p/ clientes</span>
               </>
             )}
           </button>
