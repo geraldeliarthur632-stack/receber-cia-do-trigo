@@ -700,31 +700,69 @@ export function parseWhatsAppOrderText(rawText: string): ParsedWhatsAppOrder {
   return parsed;
 }
 
-export function playNewOrderChime(): void {
+let sharedAudioCtx: AudioContext | null = null;
+
+function getAudioContext(): AudioContext | null {
   try {
     const AudioCtx =
       window.AudioContext ||
       (window as unknown as {webkitAudioContext?: typeof AudioContext}).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const now = ctx.currentTime;
+    if (!AudioCtx) return null;
+    if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+      sharedAudioCtx = new AudioCtx();
+    }
+    return sharedAudioCtx;
+  } catch {
+    return null;
+  }
+}
 
-    const playNote = (freq: number, startOffset: number, duration: number) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now + startOffset);
-      gain.gain.setValueAtTime(0.001, now + startOffset);
-      gain.gain.exponentialRampToValueAtTime(0.18, now + startOffset + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + startOffset + duration);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + startOffset);
-      osc.stop(now + startOffset + duration + 0.02);
-    };
+export function unlockAudioChime(): void {
+  try {
+    const ctx = getAudioContext();
+    if (ctx && ctx.state === 'suspended') {
+      void ctx.resume();
+    }
+  } catch {
+    // Ignore audio context restriction
+  }
+}
 
-    playNote(659.25, 0, 0.25);
-    playNote(880, 0.16, 0.35);
+function scheduleChimeNotes(ctx: AudioContext): void {
+  const now = ctx.currentTime;
+  const playNote = (freq: number, startOffset: number, duration: number) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, now + startOffset);
+    gain.gain.setValueAtTime(0.001, now + startOffset);
+    gain.gain.exponentialRampToValueAtTime(0.22, now + startOffset + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + startOffset + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now + startOffset);
+    osc.stop(now + startOffset + duration + 0.02);
+  };
+
+  playNote(659.25, 0, 0.22);
+  playNote(880, 0.16, 0.24);
+  playNote(1046.5, 0.34, 0.36);
+}
+
+export function playNewOrderChime(): void {
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      void ctx
+        .resume()
+        .then(() => {
+          scheduleChimeNotes(ctx);
+        })
+        .catch(() => {});
+      return;
+    }
+    scheduleChimeNotes(ctx);
   } catch {
     // Ignore autoplay restriction
   }

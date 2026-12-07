@@ -23,6 +23,7 @@ import {
   formatRelativeMinutes,
   ORDER_STATUS_META,
   playNewOrderChime,
+  unlockAudioChime,
   updateOrderInFirestore,
 } from '../services/orderService';
 import {OrderRecord, OrderStatus} from '../types/store';
@@ -50,6 +51,7 @@ export function OrderReceptionPanel({
   const [cancelReason, setCancelReason] = useState('');
   const [feeInput, setFeeInput] = useState('');
   const [actionError, setActionError] = useState<string | null>(null);
+  const [latestArrivedOrder, setLatestArrivedOrder] = useState<OrderRecord | null>(null);
 
   const knownOrderIdsRef = useRef<Set<string> | null>(null);
 
@@ -58,19 +60,32 @@ export function OrderReceptionPanel({
     return () => window.clearInterval(timer);
   }, []);
 
-  // Sound notification when a genuinely new order arrives after initial load
+  useEffect(() => {
+    const handleUnlock = () => unlockAudioChime();
+    window.addEventListener('pointerdown', handleUnlock, {passive: true});
+    window.addEventListener('keydown', handleUnlock, {passive: true});
+    return () => {
+      window.removeEventListener('pointerdown', handleUnlock);
+      window.removeEventListener('keydown', handleUnlock);
+    };
+  }, []);
+
+  // Sound + visual alert when a genuinely new order arrives after initial load
   useEffect(() => {
     if (loading) return;
     if (knownOrderIdsRef.current === null) {
       knownOrderIdsRef.current = new Set(orders.map((o) => o.id));
       return;
     }
-    const hasNewOrder = orders.some(
+    const newlyArrived = orders.filter(
       (o) => o.status === 'novo' && !knownOrderIdsRef.current!.has(o.id)
     );
     orders.forEach((o) => knownOrderIdsRef.current!.add(o.id));
-    if (hasNewOrder && soundEnabled) {
-      playNewOrderChime();
+    if (newlyArrived.length > 0) {
+      setLatestArrivedOrder(newlyArrived[0]);
+      if (soundEnabled) {
+        playNewOrderChime();
+      }
     }
   }, [orders, loading, soundEnabled]);
 
@@ -112,6 +127,15 @@ export function OrderReceptionPanel({
       todayCompleted,
     };
   }, [orders]);
+
+  useEffect(() => {
+    const baseTitle = 'Receber Pedidos | Cia do Trigo - Palotina/PR';
+    document.title =
+      counts.novos > 0 ? `(${counts.novos}) Novo pedido! · Cia do Trigo` : baseTitle;
+    return () => {
+      document.title = baseTitle;
+    };
+  }, [counts.novos]);
 
   const filteredOrders = useMemo(() => {
     const q = normalizeSearchText(searchTerm.trim());
@@ -165,9 +189,11 @@ export function OrderReceptionPanel({
 
   const handleStatusChange = async (order: OrderRecord, nextStatus: OrderStatus) => {
     setActionError(null);
+    setCancelDraftOrderId(null);
     setBusyOrderId(order.id);
     try {
       await updateOrderInFirestore(order.id, {status: nextStatus});
+      setLatestArrivedOrder((prev) => (prev?.id === order.id ? null : prev));
     } catch {
       setActionError('Não foi possível atualizar o status do pedido. Tente novamente.');
     } finally {
@@ -185,6 +211,7 @@ export function OrderReceptionPanel({
       });
       setCancelDraftOrderId(null);
       setCancelReason('');
+      setLatestArrivedOrder((prev) => (prev?.id === order.id ? null : prev));
     } catch {
       setActionError('Não foi possível cancelar o pedido.');
     } finally {
@@ -225,6 +252,43 @@ export function OrderReceptionPanel({
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+      {latestArrivedOrder && (
+        <div
+          role="alert"
+          className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E8C28B] bg-[#FFF8EB] px-4 py-3 text-sm text-[#2C1E16]"
+        >
+          <div className="flex items-center gap-2.5">
+            <Bell className="h-5 w-5 shrink-0 text-[#B4691E]" aria-hidden="true" />
+            <span>
+              <strong className="font-bold">Novo pedido recebido!</strong>{' '}
+              <span className="tabular-nums font-semibold">#{latestArrivedOrder.orderNumber}</span>{' '}
+              — {latestArrivedOrder.customerName} ({formatBRL(latestArrivedOrder.total)})
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setFilter('ativos');
+                setSearchTerm('');
+                setSelectedOrderId(latestArrivedOrder.id);
+                setLatestArrivedOrder(null);
+              }}
+              className="h-9 rounded-lg bg-[#B4691E] px-3.5 text-xs font-bold text-white hover:bg-[#935314]"
+            >
+              Ver pedido
+            </button>
+            <button
+              type="button"
+              onClick={() => setLatestArrivedOrder(null)}
+              className="h-9 rounded-lg border border-[#D9CEBE] bg-white px-3 text-xs font-semibold text-[#5E4B3E] hover:bg-[#F2ECE1]"
+            >
+              Fechar
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Operational Summary Strip */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="rounded-xl border border-[#E5DDD0] bg-white px-4 py-3.5">
@@ -290,7 +354,14 @@ export function OrderReceptionPanel({
 
           <button
             type="button"
-            onClick={() => setSoundEnabled((prev) => !prev)}
+            onClick={() => {
+              unlockAudioChime();
+              setSoundEnabled((prev) => {
+                const next = !prev;
+                if (next) playNewOrderChime();
+                return next;
+              });
+            }}
             className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg border border-[#E5DDD0] bg-white px-3 text-xs font-semibold whitespace-nowrap text-[#2C1E16] hover:bg-[#F2ECE1]"
           >
             {soundEnabled ? (
@@ -344,7 +415,10 @@ export function OrderReceptionPanel({
                 <button
                   key={order.id}
                   type="button"
-                  onClick={() => setSelectedOrderId(order.id)}
+                  onClick={() => {
+                    setSelectedOrderId(order.id);
+                    setLatestArrivedOrder((prev) => (prev?.id === order.id ? null : prev));
+                  }}
                   className={`w-full rounded-xl border p-4 text-left transition-colors ${
                     isSelected
                       ? 'border-[#B4691E] bg-white ring-1 ring-[#B4691E]'
@@ -437,113 +511,123 @@ export function OrderReceptionPanel({
                 </div>
               </div>
 
-              {/* Workflow Action Bar */}
-              {activeOrder.status !== 'concluido' && activeOrder.status !== 'cancelado' && (
-                <div className="border-b border-[#E5DDD0] bg-[#FAF7F2] px-5 py-3.5">
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    {activeOrder.status === 'novo' && (
-                      <button
-                        type="button"
-                        disabled={busyOrderId === activeOrder.id}
-                        onClick={() => handleStatusChange(activeOrder, 'em_preparo')}
-                        className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#B4691E] px-4 py-2 text-sm font-bold text-white hover:bg-[#935314] disabled:opacity-60"
-                      >
-                        <ChefHat className="h-4 w-4" aria-hidden="true" />
-                        <span>Aceitar e iniciar preparo</span>
-                      </button>
-                    )}
+              {/* Workflow Action Bar — Separate Buttons for Every Status */}
+              <div className="border-b border-[#E5DDD0] bg-[#FAF7F2] px-5 py-3.5">
+                <p className="mb-2 text-[11px] font-semibold tracking-wide text-[#5E4B3E] uppercase">
+                  Alterar status do pedido
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={
+                      busyOrderId === activeOrder.id || activeOrder.status === 'em_preparo'
+                    }
+                    onClick={() => handleStatusChange(activeOrder, 'em_preparo')}
+                    className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition-colors disabled:opacity-60 ${
+                      activeOrder.status === 'em_preparo'
+                        ? 'bg-[#1D4ED8] text-white'
+                        : 'border border-[#D9CEBE] bg-white text-[#2C1E16] hover:bg-[#EEF4FF] hover:border-[#BFDBFE]'
+                    }`}
+                  >
+                    <ChefHat className="h-4 w-4" aria-hidden="true" />
+                    <span>Em preparo</span>
+                  </button>
 
-                    {activeOrder.status === 'em_preparo' && (
-                      <>
-                        {activeOrder.deliveryMode === 'delivery' ? (
-                          <button
-                            type="button"
-                            disabled={busyOrderId === activeOrder.id}
-                            onClick={() => handleStatusChange(activeOrder, 'saiu_entrega')}
-                            className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#1E7E45] px-4 py-2 text-sm font-bold text-white hover:bg-[#166235] disabled:opacity-60"
-                          >
-                            <Truck className="h-4 w-4" aria-hidden="true" />
-                            <span>Saiu para entrega</span>
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            disabled={busyOrderId === activeOrder.id}
-                            onClick={() => handleStatusChange(activeOrder, 'pronto')}
-                            className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#1E7E45] px-4 py-2 text-sm font-bold text-white hover:bg-[#166235] disabled:opacity-60"
-                          >
-                            <PackageCheck className="h-4 w-4" aria-hidden="true" />
-                            <span>Pronto para retirada</span>
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          disabled={busyOrderId === activeOrder.id}
-                          onClick={() => handleStatusChange(activeOrder, 'concluido')}
-                          className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#D9CEBE] bg-white px-3.5 py-2 text-xs font-semibold text-[#2C1E16] hover:bg-[#F2ECE1]"
-                        >
-                          <CheckCircle2 className="h-4 w-4 text-[#1E6B3A]" aria-hidden="true" />
-                          <span>Concluir direto</span>
-                        </button>
-                      </>
-                    )}
+                  <button
+                    type="button"
+                    disabled={busyOrderId === activeOrder.id || activeOrder.status === 'pronto'}
+                    onClick={() => handleStatusChange(activeOrder, 'pronto')}
+                    className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition-colors disabled:opacity-60 ${
+                      activeOrder.status === 'pronto'
+                        ? 'bg-[#166534] text-white'
+                        : 'border border-[#D9CEBE] bg-white text-[#2C1E16] hover:bg-[#ECFDF5] hover:border-[#BBF7D0]'
+                    }`}
+                  >
+                    <PackageCheck className="h-4 w-4" aria-hidden="true" />
+                    <span>Pronto p/ retirada</span>
+                  </button>
 
-                    {(activeOrder.status === 'pronto' || activeOrder.status === 'saiu_entrega') && (
-                      <button
-                        type="button"
-                        disabled={busyOrderId === activeOrder.id}
-                        onClick={() => handleStatusChange(activeOrder, 'concluido')}
-                        className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#1E7E45] px-4 py-2 text-sm font-bold text-white hover:bg-[#166235] disabled:opacity-60"
-                      >
-                        <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                        <span>Finalizar e concluir pedido</span>
-                      </button>
-                    )}
+                  <button
+                    type="button"
+                    disabled={
+                      busyOrderId === activeOrder.id || activeOrder.status === 'saiu_entrega'
+                    }
+                    onClick={() => handleStatusChange(activeOrder, 'saiu_entrega')}
+                    className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition-colors disabled:opacity-60 ${
+                      activeOrder.status === 'saiu_entrega'
+                        ? 'bg-[#15803D] text-white'
+                        : 'border border-[#D9CEBE] bg-white text-[#2C1E16] hover:bg-[#F0FDF4] hover:border-[#BBF7D0]'
+                    }`}
+                  >
+                    <Truck className="h-4 w-4" aria-hidden="true" />
+                    <span>Saiu p/ entrega</span>
+                  </button>
 
-                    <button
-                      type="button"
-                      disabled={busyOrderId === activeOrder.id}
-                      onClick={() =>
-                        setCancelDraftOrderId(
-                          cancelDraftOrderId === activeOrder.id ? null : activeOrder.id
-                        )
-                      }
-                      className="ml-auto inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[#FECACA] bg-white px-3 py-2 text-xs font-semibold text-[#991B1B] hover:bg-[#FEF2F2]"
-                    >
-                      <XCircle className="h-4 w-4" aria-hidden="true" />
-                      <span>Cancelar</span>
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    disabled={
+                      busyOrderId === activeOrder.id || activeOrder.status === 'concluido'
+                    }
+                    onClick={() => handleStatusChange(activeOrder, 'concluido')}
+                    className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition-colors disabled:opacity-60 ${
+                      activeOrder.status === 'concluido'
+                        ? 'bg-[#1E7E45] text-white'
+                        : 'border border-[#BCE3C9] bg-[#F2FBF5] text-[#166235] hover:bg-[#1E7E45] hover:text-white'
+                    }`}
+                  >
+                    <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                    <span>Já entregue</span>
+                  </button>
 
-                  {cancelDraftOrderId === activeOrder.id && (
-                    <div className="mt-3 flex flex-col gap-2 rounded-lg border border-[#FECACA] bg-white p-3 sm:flex-row sm:items-center">
-                      <input
-                        type="text"
-                        value={cancelReason}
-                        onChange={(e) => setCancelReason(e.target.value)}
-                        placeholder="Motivo do cancelamento (opcional)"
-                        className="h-9 flex-1 rounded-md border border-[#D9CEBE] px-3 text-xs text-[#2C1E16] focus:border-[#991B1B] focus:outline-none"
-                      />
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleConfirmCancel(activeOrder)}
-                          className="h-9 rounded-md bg-[#991B1B] px-3 text-xs font-bold text-white hover:bg-[#7F1D1D]"
-                        >
-                          Confirmar cancelamento
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setCancelDraftOrderId(null)}
-                          className="h-9 rounded-md px-2.5 text-xs font-medium text-[#5E4B3E] hover:bg-[#F2ECE1]"
-                        >
-                          Voltar
-                        </button>
-                      </div>
-                    </div>
-                  )}
+                  <button
+                    type="button"
+                    disabled={
+                      busyOrderId === activeOrder.id || activeOrder.status === 'cancelado'
+                    }
+                    onClick={() =>
+                      setCancelDraftOrderId(
+                        cancelDraftOrderId === activeOrder.id ? null : activeOrder.id
+                      )
+                    }
+                    className={`ml-auto inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors disabled:opacity-60 ${
+                      activeOrder.status === 'cancelado'
+                        ? 'bg-[#991B1B] text-white'
+                        : 'border border-[#FECACA] bg-white text-[#991B1B] hover:bg-[#FEF2F2]'
+                    }`}
+                  >
+                    <XCircle className="h-4 w-4" aria-hidden="true" />
+                    <span>{activeOrder.status === 'cancelado' ? 'Cancelado' : 'Cancelar'}</span>
+                  </button>
                 </div>
-              )}
+
+                {cancelDraftOrderId === activeOrder.id && (
+                  <div className="mt-3 flex flex-col gap-2 rounded-lg border border-[#FECACA] bg-white p-3 sm:flex-row sm:items-center">
+                    <input
+                      type="text"
+                      value={cancelReason}
+                      onChange={(e) => setCancelReason(e.target.value)}
+                      placeholder="Motivo do cancelamento (opcional)"
+                      className="h-9 flex-1 rounded-md border border-[#D9CEBE] px-3 text-xs text-[#2C1E16] focus:border-[#991B1B] focus:outline-none"
+                    />
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleConfirmCancel(activeOrder)}
+                        className="h-9 rounded-md bg-[#991B1B] px-3 text-xs font-bold text-white hover:bg-[#7F1D1D]"
+                      >
+                        Confirmar cancelamento
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCancelDraftOrderId(null)}
+                        className="h-9 rounded-md px-2.5 text-xs font-medium text-[#5E4B3E] hover:bg-[#F2ECE1]"
+                      >
+                        Voltar
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
 
               {actionError && (
                 <p className="border-b border-[#FECACA] bg-[#FEF2F2] px-5 py-2.5 text-xs font-medium text-[#991B1B]">
